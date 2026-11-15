@@ -12,6 +12,7 @@ ENV NODE_ENV=production
 COPY package*.json ./
 RUN apt-get update \
     && apt-get install -y --no-install-recommends proxychains4 shadowsocks-libev \
+    && setcap -r /usr/bin/ss-local \
     && rm -rf /var/lib/apt/lists/* \
     && npm install --omit=dev
 COPY --from=build /app/dist ./dist

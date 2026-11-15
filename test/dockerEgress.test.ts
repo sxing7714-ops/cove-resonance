@@ -9,6 +9,7 @@ test("Docker runtime installs and invokes the shared-egress entrypoint", async (
   const dockerfile = await readFile(dockerfileUrl, "utf8");
 
   assert.match(dockerfile, /proxychains4 shadowsocks-libev/);
+  assert.match(dockerfile, /setcap -r \/usr\/bin\/ss-local/);
   assert.match(dockerfile, /ENTRYPOINT \["\/usr\/local\/bin\/cove-entrypoint"\]/);
   assert.match(dockerfile, /CMD \["node", "dist\/src\/server\.js"\]/);
 });
