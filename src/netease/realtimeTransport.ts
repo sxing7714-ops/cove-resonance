@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { asRecord, readNumber, readString, type RealtimeCredentials } from "./types.js";
+import { getNimProxyOptions } from "./nimProxy.js";
 
 const NIM_APP_KEY = "3a6a3e48f6854dfa4e4464f3bdaec3b4";
 const ENTER_TIMEOUT_MS = 15_000;
@@ -80,6 +81,7 @@ type EventHandler = (...args: unknown[]) => void;
 type ChatRoomLike = {
   init(appInstallDir: string, extension: string): boolean;
   initEventHandlers(): void;
+  setProxy(type: number, host: string, port: number, user: string, password: string): void;
   enter(roomId: number, requestLoginData: string, info: Record<string, unknown>, extension: string): boolean;
   exit(roomId: number, extension: string): void;
   sendMsg(roomId: number, msg: Record<string, unknown>, extension: string): boolean;
@@ -479,6 +481,11 @@ export class NeteaseRealtimeTransport {
 
     const nim = await loadNodeNim();
     const chatroom = new nim.ChatRoom();
+    const proxy = getNimProxyOptions();
+    if (proxy) {
+      chatroom.setProxy(proxy.type, proxy.host, proxy.port, proxy.user, proxy.password);
+      console.log("NetEase NIM ChatRoom is using the local shared-egress SOCKS5 proxy");
+    }
     console.log("NIM diag: before chatroom.init");
     if (!chatroom.init("", "")) {
       throw new Error("NIM chatroom initialization failed");

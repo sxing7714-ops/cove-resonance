@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import { getNimProxyOptions } from "./nimProxy.js";
 
 type BootstrapRequest = {
   appKey: string;
@@ -18,9 +19,13 @@ type NimPluginLike = {
   initEventHandlers(): void;
   chatRoomRequestEnterAsync(roomId: number, cb: null, extension: string): Promise<[number, string]>;
 };
+type NimGlobalLike = {
+  setProxy(type: number, host: string, port: number, user: string, password: string): void;
+};
 type NodeNimModule = {
   NIMClient: new () => NimClientLike;
   NIMPlugin: new () => NimPluginLike;
+  NIMGlobal: new () => NimGlobalLike;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -39,6 +44,16 @@ async function run(request: BootstrapRequest): Promise<[number, string]> {
   const nim = candidate as Partial<NodeNimModule>;
   if (typeof nim.NIMClient !== "function" || typeof nim.NIMPlugin !== "function") {
     throw new Error("node-nim NIMClient/NIMPlugin exports are unavailable");
+  }
+
+  const proxy = getNimProxyOptions();
+  if (proxy && typeof nim.NIMGlobal !== "function") {
+    throw new Error("node-nim NIMGlobal export is unavailable");
+  }
+  if (proxy) {
+    const Global = nim.NIMGlobal as new () => NimGlobalLike;
+    const global = new Global();
+    global.setProxy(proxy.type, proxy.host, proxy.port, proxy.user, proxy.password);
   }
 
   const client = new nim.NIMClient();
