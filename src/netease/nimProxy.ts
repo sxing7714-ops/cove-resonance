@@ -13,7 +13,14 @@ export type NimProxyOptions = {
 export function getNimProxyOptions(
   env: NodeJS.ProcessEnv = process.env,
 ): NimProxyOptions | null {
-  if (!/^(1|true|yes)$/i.test(env.COVE_EGRESS_ENABLED?.trim() ?? "")) {
+  const sharedEgressEnabled = /^(1|true|yes)$/i.test(
+    env.COVE_EGRESS_ENABLED?.trim() ?? "",
+  );
+  const nativeSdkProxyEnabled = /^(1|true|yes)$/i.test(
+    env.COVE_NIM_SDK_PROXY_ENABLED?.trim() ?? "",
+  );
+
+  if (!sharedEgressEnabled || !nativeSdkProxyEnabled) {
     return null;
   }
 
