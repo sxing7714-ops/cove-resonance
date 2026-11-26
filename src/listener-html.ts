@@ -1,4 +1,4 @@
-const FALLBACK_POLL_MS = 60_000;
+const FALLBACK_POLL_MS = 3_000;
 
 export function buildListenerHtml(): string {
   return `<!doctype html>
@@ -202,7 +202,7 @@ export function buildListenerHtml(): string {
     if (!listening) return;
     setStatus(sseConnected
       ? 'SSE 实时监听中，暂无新事件。'
-      : '监听中（SSE 重连中，60 秒轮询兜底）。');
+      : '监听中（SSE 重连中，3 秒轮询兜底）。');
   }
 
   async function openWakeStream(generation) {
@@ -248,7 +248,7 @@ export function buildListenerHtml(): string {
       } catch (error) {
         if (!listening || generation !== streamGeneration) return;
         const message = error && error.message ? error.message : String(error);
-        setStatus('SSE 暂时断开：' + message + '；60 秒轮询兜底，正在重连…');
+        setStatus('SSE 暂时断开：' + message + '；已切到 3 秒轮询监听，后台继续重连 SSE…');
       } finally {
         if (generation === streamGeneration) {
           sseConnected = false;
