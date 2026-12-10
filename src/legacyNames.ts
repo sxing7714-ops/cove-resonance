@@ -10,9 +10,9 @@ export function normalizeLegacyRequest(message: JSONRPCMessage): JSONRPCMessage 
     return { ...message, params: { ...message.params, name } };
   }
   if (message.method === "resources/read" && [
-    "ui://widget/cove-bridge.html", "ui://widget/resonance-bridge.html",
+    "ui://widget/ncm-resonance.html", "ui://widget/resonance-bridge.html",
   ].includes(String(message.params.uri))) {
-    return { ...message, params: { ...message.params, uri: "ui://widget/ncm-resonance.html" } };
+    return { ...message, params: { ...message.params, uri: "ui://widget/cove-bridge.html" } };
   }
   return message;
 }
