@@ -46,7 +46,16 @@ async function rpc(base: string, path: string, id: number, method: string, param
   return await response.json() as {
     result?: {
       serverInfo?: { name?: string };
-      tools?: Array<{ name: string; title?: string; description?: string }>;
+      tools?: Array<{
+        name: string;
+        title?: string;
+        description?: string;
+        _meta?: {
+          ui?: { resourceUri?: string };
+          "ui/resourceUri"?: string;
+          "openai/outputTemplate"?: string;
+        };
+      }>;
       resources?: Array<{ uri: string }>;
       structuredContent?: { ready: boolean };
       contents?: Array<{ uri: string; text?: string }>;
@@ -93,12 +102,12 @@ test("legacy and scoped endpoints both keep the Music V2 tool surface", async ()
   });
 });
 
-test("widget discovery advertises the neutral resource URI", async () => {
+test("widget discovery keeps the historically stable resource URI", async () => {
   await withServer(async (base) => {
     for (const path of ["/mcp", "/mcp/music"]) {
       const body = await rpc(base, path, 4, "resources/list");
       const uris = new Set((body.result?.resources ?? []).map((resource) => resource.uri));
-      assert.equal(uris.has("ui://widget/ncm-resonance.html"), true, path);
+      assert.equal(uris.has("ui://widget/cove-bridge.html"), true, path);
     }
   });
 });
@@ -107,20 +116,28 @@ test("discovery is neutral while already-mounted clients can use legacy calls", 
   await withServer(async base => {
     for (const path of ["/mcp", "/mcp/music"]) {
       const listed = await rpc(base, path, 5, "tools/list");
-      assert.doesNotMatch(JSON.stringify(listed.result?.tools), /\bcove\b|cove_|Resonance Bridge|resonance_bridge/i);
+      const publicToolText = (listed.result?.tools ?? [])
+        .map(({ name, title, description }) => JSON.stringify({ name, title, description }))
+        .join("\n");
+      assert.doesNotMatch(publicToolText, /\bcove\b|cove_|Resonance Bridge|resonance_bridge/i);
+      const openTool = listed.result?.tools?.find((tool) => tool.name === "open_ncm_resonance");
+      assert.equal(openTool?._meta?.["openai/outputTemplate"], "ui://widget/cove-bridge.html");
+      assert.equal(openTool?._meta?.ui?.resourceUri, "ui://widget/cove-bridge.html");
       const opened = await rpc(base, path, 6, "tools/call", { name: "open_cove_bridge", arguments: {} });
       assert.equal(opened.result?.structuredContent?.ready, true);
       const oldSync = await rpc(base, path, 7, "tools/call", { name: "cove_bridge_sync", arguments: {} });
       assert.ok(oldSync.result);
       const resource = await rpc(base, path, 8, "resources/read", { uri: "ui://widget/cove-bridge.html" });
-      assert.equal(resource.result?.contents?.[0]?.uri, "ui://widget/ncm-resonance.html");
+      assert.equal(resource.result?.contents?.[0]?.uri, "ui://widget/cove-bridge.html");
       assert.match(resource.result?.contents?.[0]?.text ?? "", /<title>NCM Resonance<\/title>/);
       const intermediateOpen = await rpc(base, path, 9, "tools/call", { name: "open_resonance_bridge", arguments: {} });
       assert.equal(intermediateOpen.result?.structuredContent?.ready, true);
       const intermediateSync = await rpc(base, path, 10, "tools/call", { name: "resonance_bridge_sync", arguments: {} });
       assert.ok(intermediateSync.result);
       const intermediateResource = await rpc(base, path, 11, "resources/read", { uri: "ui://widget/resonance-bridge.html" });
-      assert.equal(intermediateResource.result?.contents?.[0]?.uri, "ui://widget/ncm-resonance.html");
+      assert.equal(intermediateResource.result?.contents?.[0]?.uri, "ui://widget/cove-bridge.html");
+      const renamedResource = await rpc(base, path, 12, "resources/read", { uri: "ui://widget/ncm-resonance.html" });
+      assert.equal(renamedResource.result?.contents?.[0]?.uri, "ui://widget/cove-bridge.html");
     }
   });
 });
