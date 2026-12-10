@@ -1653,10 +1653,10 @@ Host Adapter interface
 当前：
 
 ```text
-ui://widget/ncm-resonance.html
+ui://widget/cove-bridge.html
 ```
 
-不把版本号塞进 URI。
+这是项目更名前已经发布给 Host 的历史 URI。它现在只作为不透明的稳定资源身份使用；项目名、工具名和界面文案仍然是 NCM Resonance。不要因为品牌重命名修改它，也不要把版本号塞进 URI。
 
 原因：
 
