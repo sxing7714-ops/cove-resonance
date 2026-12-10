@@ -1,4 +1,4 @@
-const FALLBACK_POLL_MS = 3_000;
+export const FALLBACK_POLL_MS = 3_000;
 
 export function buildListenerHtml(): string {
   return `<!doctype html>
@@ -35,6 +35,7 @@ export function buildListenerHtml(): string {
   let streamAbort = null;
   let streamGeneration = 0;
   let sseConnected = false;
+  const LISTENING_STORAGE_KEY = 'cove-bridge-listening-v1';
   const DISPATCHED_STORAGE_KEY = 'cove-bridge-dispatched-v1';
   const PENDING_ACK_STORAGE_KEY = 'cove-bridge-pending-acks-v1';
   const PENDING_DISMISS_STORAGE_KEY = 'cove-bridge-pending-dismissals-v1';
@@ -46,6 +47,20 @@ export function buildListenerHtml(): string {
   const statusEl = document.getElementById('status');
   const toggleEl = document.getElementById('toggle');
   const setStatus = (text) => { statusEl.textContent = text; };
+
+  function readListeningIntent() {
+    try {
+      return localStorage.getItem(LISTENING_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  }
+
+  function writeListeningIntent(enabled) {
+    try {
+      localStorage.setItem(LISTENING_STORAGE_KEY, enabled ? 'true' : 'false');
+    } catch {}
+  }
 
   function readStoredIds(key) {
     try {
@@ -187,8 +202,12 @@ export function buildListenerHtml(): string {
     notify('ui/notifications/initialized', {});
     bridgeReady = true;
     toggleEl.disabled = false;
-    toggleEl.textContent = '开始监听';
-    setStatus('已挂载，尚未监听。');
+    if (readListeningIntent()) {
+      startListening({ persistIntent: false, restoring: true });
+    } else {
+      toggleEl.textContent = '开始监听';
+      setStatus('已挂载，尚未监听。');
+    }
   }
 
   async function callTool(name, args) {
@@ -386,18 +405,34 @@ export function buildListenerHtml(): string {
     timer = window.setInterval(() => void syncOnce(), FALLBACK_POLL_MS);
   }
 
-  function startListening() {
-    listening = true;
-    toggleEl.textContent = '停止监听';
-    setStatus('正在建立 SSE 实时监听…');
+  function restartWakeStream(statusText) {
+    if (!listening || !bridgeReady) return;
     scheduleFallback();
     streamGeneration += 1;
+    sseConnected = false;
+    if (streamAbort) streamAbort.abort();
+    streamAbort = null;
     const generation = streamGeneration;
+    setStatus(statusText || '正在建立 SSE 实时监听…');
     void openWakeStream(generation);
     void syncOnce();
   }
 
+  function startListening(options) {
+    const persistIntent = !options || options.persistIntent !== false;
+    const restoring = Boolean(options && options.restoring);
+    if (persistIntent) writeListeningIntent(true);
+    if (listening) {
+      restartWakeStream('正在恢复 SSE 实时监听…');
+      return;
+    }
+    listening = true;
+    toggleEl.textContent = '停止监听';
+    restartWakeStream(restoring ? '正在恢复上次的监听…' : '正在建立 SSE 实时监听…');
+  }
+
   function stopListening() {
+    writeListeningIntent(false);
     listening = false;
     toggleEl.textContent = '开始监听';
     window.clearInterval(timer);
@@ -412,6 +447,25 @@ export function buildListenerHtml(): string {
     if (listening) stopListening();
     else startListening();
   });
+
+  function recoverForegroundListener(reason) {
+    if (!bridgeReady || !listening) return;
+    restartWakeStream(reason);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      recoverForegroundListener('已回到前台，正在恢复监听…');
+    }
+  }, { passive: true });
+
+  window.addEventListener('pageshow', () => {
+    recoverForegroundListener('页面已恢复，正在重新连接监听…');
+  }, { passive: true });
+
+  window.addEventListener('online', () => {
+    recoverForegroundListener('网络已恢复，正在重新连接监听…');
+  }, { passive: true });
 
   initialize().catch((error) => {
     toggleEl.disabled = true;
