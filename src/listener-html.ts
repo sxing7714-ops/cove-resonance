@@ -35,6 +35,8 @@ export function buildListenerHtml(): string {
   let streamAbort = null;
   let streamGeneration = 0;
   let sseConnected = false;
+  const BRIDGE_TOOL_NAMESPACES = ['ncm_resonance', 'cove_bridge', 'resonance_bridge'];
+  let bridgeToolNamespaceIndex = 0;
   const DISPATCHED_STORAGE_KEY = 'ncm-resonance-dispatched-v1';
   const PENDING_ACK_STORAGE_KEY = 'ncm-resonance-pending-acks-v1';
   const PENDING_DISMISS_STORAGE_KEY = 'ncm-resonance-pending-dismissals-v1';
@@ -113,7 +115,7 @@ export function buildListenerHtml(): string {
   async function flushPendingDismissals() {
     for (const eventId of [...pendingDismissals]) {
       try {
-        await callTool('ncm_resonance_dismissed', { eventId });
+        await callBridgeTool('dismissed', { eventId });
         forgetPendingDismissal(eventId);
       } catch (error) {
         const message = error && error.message ? error.message : String(error);
@@ -130,7 +132,7 @@ export function buildListenerHtml(): string {
   async function flushPendingAcks() {
     for (const eventId of [...pendingAcks]) {
       try {
-        await callTool('ncm_resonance_delivered', { eventId });
+        await callBridgeTool('delivered', { eventId });
         forgetPendingAck(eventId);
       } catch (error) {
         const message = error && error.message ? error.message : String(error);
@@ -209,6 +211,26 @@ export function buildListenerHtml(): string {
     return request('tools/call', { name, arguments: args || {} });
   }
 
+  function isMissingBridgeTool(error) {
+    const message = error && error.message ? error.message : String(error);
+    return /MCP Resource not found|(?:unknown|missing) tool|tool not found|method not found/i.test(message);
+  }
+
+  async function callBridgeTool(suffix, args) {
+    let lastError;
+    for (let index = bridgeToolNamespaceIndex; index < BRIDGE_TOOL_NAMESPACES.length; index += 1) {
+      try {
+        const result = await callTool(BRIDGE_TOOL_NAMESPACES[index] + '_' + suffix, args);
+        bridgeToolNamespaceIndex = index;
+        return result;
+      } catch (error) {
+        lastError = error;
+        if (!isMissingBridgeTool(error)) throw error;
+      }
+    }
+    throw lastError || new Error('No compatible NCM Resonance tool namespace was found');
+  }
+
   const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
   function setIdleStatus() {
@@ -223,7 +245,7 @@ export function buildListenerHtml(): string {
 
     while (listening && generation === streamGeneration) {
       try {
-        const sessionResult = await callTool('ncm_resonance_listener_session', {});
+        const sessionResult = await callBridgeTool('listener_session', {});
         const session = sessionResult && sessionResult.structuredContent;
         if (!session || !session.token || !session.streamUrl) {
           throw new Error('Bridge did not return a wake-stream session');
@@ -323,7 +345,7 @@ export function buildListenerHtml(): string {
         return;
       }
 
-      const result = await callTool('ncm_resonance_sync', {});
+      const result = await callBridgeTool('sync', {});
       const event = result && result._meta && result._meta.event;
       if (!event) {
         const state = result && result.structuredContent;
@@ -354,7 +376,7 @@ export function buildListenerHtml(): string {
         dispatchResult = await dispatch(event);
       } catch (error) {
         // Only failures before ui/message handoff are safe to retry.
-        await callTool('ncm_resonance_release', { eventId }).catch(() => {});
+        await callBridgeTool('release', { eventId }).catch(() => {});
         throw error;
       }
 
