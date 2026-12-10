@@ -4,7 +4,10 @@ import { z } from "zod";
 import { buildListenerHtml } from "../listener-html.js";
 import { listenerWakeHub } from "../listenerWake.js";
 
-export const RESOURCE_URI = "ui://widget/ncm-resonance.html";
+// This URI shipped before the project rename and is part of the Host binding.
+// Keep it as an opaque, stable identity: existing ChatGPT connections cache the
+// tool's output template and cannot discover a renamed resource reliably.
+export const RESOURCE_URI = "ui://widget/cove-bridge.html";
 const PUBLIC_ORIGIN = process.env.BRIDGE_PUBLIC_ORIGIN?.trim()
   || "http://localhost:" + (process.env.PORT ?? "8787");
 
