@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 import { createMcpServer } from "./mcp.js";
 import { buildBridgeEvent } from "./bridge/events.js";
 export { buildBridgeEvent } from "./bridge/events.js";
@@ -17,6 +18,33 @@ import { createCodexTools } from "./codex/tools.js";
 import { CodexRuntime } from "./codex/runtime.js";
 import { CodexService } from "./codex/service.js";
 import { normalizeLegacyRequest } from "./legacyNames.js";
+
+
+// Single-owner OAuth resource server. The issuer must be a separately configured
+// OAuth authorization server, not an arbitrary identity token issuer.
+const oauthIssuer = process.env.MCP_OAUTH_ISSUER?.trim() || "";
+const oauthJwks = process.env.MCP_OAUTH_JWKS_URI?.trim() || "";
+const oauthSubject = process.env.MCP_OAUTH_OWNER_SUB?.trim() || "";
+const publicOrigin = process.env.BRIDGE_PUBLIC_ORIGIN?.trim().replace(/\/$/, "") || "";
+const oauthResource = publicOrigin + "/mcp/music";
+const oauthScope = "music:control";
+const oauthReady = [oauthIssuer, oauthJwks, publicOrigin].every(v => {
+  try { const u = new URL(v); return u.protocol === "https:" && !u.username && !u.password && !u.search && !u.hash; } catch { return false; }
+}) && !!oauthSubject;
+const oauthKeys = oauthReady ? createRemoteJWKSet(new URL(oauthJwks)) : undefined;
+
+async function mcpAuthorized(req: IncomingMessage): Promise<boolean> {
+  if (!oauthKeys) return false;
+  const match = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization ?? "");
+  if (!match || match[1].length > 16384) return false;
+  try {
+    const { payload } = await jwtVerify(match[1], oauthKeys, {
+      issuer: oauthIssuer, audience: oauthResource, subject: oauthSubject,
+      algorithms: ["RS256", "ES256"], requiredClaims: ["exp", "sub", "iss", "aud"],
+    });
+    return typeof payload.scope === "string" && payload.scope.split(/\s+/).includes(oauthScope);
+  } catch { return false; }
+}
 
 const PORT = Number(process.env.PORT ?? 8787);
 const INGEST_TOKEN = process.env.BRIDGE_INGEST_TOKEN ?? "";
@@ -109,7 +137,7 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 }
 
 function authorized(req: IncomingMessage): boolean {
-  return !INGEST_TOKEN || req.headers.authorization === `Bearer ${INGEST_TOKEN}`;
+  return !!INGEST_TOKEN && req.headers.authorization === `Bearer ${INGEST_TOKEN}`;
 }
 
 export function createHttpServer() {
@@ -128,6 +156,13 @@ export function createHttpServer() {
         "Access-Control-Expose-Headers": "Mcp-Session-Id",
       });
       res.end();
+      return;
+    }
+
+    if (req.method === "GET" && ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp/music", "/.well-known/oauth-protected-resource/mcp"].includes(url.pathname)) {
+      if (!oauthReady) { writeJson(res, 503, { error: "oauth_not_configured" }); return; }
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      writeJson(res, 200, { resource: oauthResource, authorization_servers: [oauthIssuer], scopes_supported: [oauthScope], bearer_methods_supported: ["header"] });
       return;
     }
 
@@ -208,6 +243,12 @@ export function createHttpServer() {
     const mcpMethods = new Set(["POST", "GET", "DELETE"]);
     const mcpProfile = MCP_PATHS.get(url.pathname);
     if (mcpProfile && mcpMethods.has(req.method)) {
+      if (!oauthReady) { writeJson(res, 503, { error: "oauth_not_configured" }); return; }
+      if (!(await mcpAuthorized(req))) {
+        res.setHeader("WWW-Authenticate", 'Bearer resource_metadata="' + publicOrigin + '/.well-known/oauth-protected-resource", scope="' + oauthScope + '"');
+        writeJson(res, 401, { error: "unauthorized" });
+        return;
+      }
       res.setHeader("Access-Control-Allow-Origin", "*");
       res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
       const server = createMcpServer(queue, playbackState, togetherWorker, mcpProfile, { automaticReplies: AI_BACKEND === "codex" });
